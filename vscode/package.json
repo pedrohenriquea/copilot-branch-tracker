@@ -1,0 +1,134 @@
+{
+  "name": "copilot-branch-tracker",
+  "displayName": "Branch Tracker for GitHub Copilot",
+  "description": "Meça quantos créditos e tokens do GitHub Copilot cada projeto/branch consome: automático, pedido a pedido, ou com auditorias manuais. Extensão independente, não oficial.",
+  "version": "0.11.0",
+  "publisher": "pedrohenriquea",
+  "author": { "name": "Pedro Henrique Amaral Souza" },
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Visualization", "Other"],
+  "keywords": ["copilot", "github copilot", "ai credits", "billing", "usage", "branch", "git", "time tracking", "cost"],
+  "galleryBanner": { "color": "#1E293B", "theme": "dark" },
+  "pricing": "Free",
+  "activationEvents": ["onStartupFinished"],
+  "main": "./out/extension.js",
+  "icon": "images/icon.png",
+  "extensionDependencies": ["vscode.git"],
+  "contributes": {
+    "commands": [
+      { "command": "copilotTracker.startAudit", "title": "Copilot Tracker: Iniciar auditoria na branch atual" },
+      { "command": "copilotTracker.stopAudit", "title": "Copilot Tracker: Finalizar auditoria" },
+      { "command": "copilotTracker.discardAudit", "title": "Copilot Tracker: Descartar auditoria em andamento" },
+      { "command": "copilotTracker.toggleAudit", "title": "Copilot Tracker: Iniciar/finalizar auditoria" },
+      { "command": "copilotTracker.switchMode", "title": "Copilot Tracker: Mudar modo (automático/manual)" },
+      { "command": "copilotTracker.useSession", "title": "Copilot Tracker: Usar sessão do Copilot (sem token)" },
+      { "command": "copilotTracker.configure", "title": "Copilot Tracker: Configurar conexão (escopo, conta, URL)" },
+      { "command": "copilotTracker.testConnection", "title": "Copilot Tracker: Testar conexão" },
+      { "command": "copilotTracker.verifyChat", "title": "Copilot Tracker: Conferir créditos do chat com a fonte" },
+      { "command": "copilotTracker.showLogs", "title": "Copilot Tracker: Mostrar logs" },
+      { "command": "copilotTracker.diagnoseSession", "title": "Copilot Tracker: Diagnosticar cota da sessão (sem token)" },
+      { "command": "copilotTracker.setToken", "title": "Copilot Tracker: Configurar token do GitHub" },
+      { "command": "copilotTracker.clearToken", "title": "Copilot Tracker: Remover token" },
+      { "command": "copilotTracker.openDashboard", "title": "Copilot Tracker: Abrir painel" },
+      { "command": "copilotTracker.pollNow", "title": "Copilot Tracker: Atualizar consumo agora" },
+      { "command": "copilotTracker.exportCsv", "title": "Copilot Tracker: Exportar CSV" },
+      { "command": "copilotTracker.openDataFolder", "title": "Copilot Tracker: Abrir pasta de dados" }
+    ],
+    "menus": {
+      "commandPalette": [
+        { "command": "copilotTracker.startAudit", "when": "!copilotTracker.auditing" },
+        { "command": "copilotTracker.stopAudit", "when": "copilotTracker.auditing" },
+        { "command": "copilotTracker.discardAudit", "when": "copilotTracker.auditing" }
+      ]
+    },
+    "keybindings": [
+      { "command": "copilotTracker.toggleAudit", "key": "ctrl+alt+shift+a", "mac": "cmd+alt+shift+a" }
+    ],
+    "configuration": {
+      "title": "Copilot Branch Tracker",
+      "properties": {
+        "copilotTracker.mode": {
+          "type": "string",
+          "enum": ["auto", "manual"],
+          "enumDescriptions": [
+            "Cada pedido do Copilot Chat vai para o projeto/branch da janela onde foi feito, sem clique. Auditorias com nome recebem só os pedidos da branch delas.",
+            "Só conta o que estiver dentro de uma auditoria iniciada por você; todo o consumo do período vai para ela."
+          ],
+          "default": "auto",
+          "description": "Como o consumo é ligado às tarefas: automático (por pedido, na branch da janela) ou manual (só auditorias iniciadas por você)."
+        },
+        "copilotTracker.autoGapMinutes": {
+          "type": "number",
+          "default": 30,
+          "minimum": 5,
+          "description": "Modo automático: minutos sem pedidos na mesma branch para encerrar uma sessão e começar outra."
+        },
+        "copilotTracker.autoLabelPattern": {
+          "type": "string",
+          "default": "[A-Z][A-Z0-9]+-\\d+",
+          "description": "Modo automático: expressão regular que tira o nome da tarefa do nome da branch (ex.: feature/PROJ-123-login → PROJ-123). Vazio = sem nome."
+        },
+        "copilotTracker.scope": {
+          "type": "string",
+          "enum": ["session", "user", "organization", "enterprise"],
+          "enumDescriptions": ["Sessão GitHub do VS Code, sem token (pela cota mensal)", "Conta pessoal (Copilot Pro/Pro+ pago por você), com token", "Organização paga o Copilot, com token", "Enterprise paga o Copilot, com token"],
+          "default": "session",
+          "description": "De onde vem a leitura do consumo: a sessão do Copilot (sem token) ou a API de billing da conta pessoal, organização ou enterprise."
+        },
+        "copilotTracker.account": {
+          "type": "string",
+          "default": "",
+          "description": "Slug da organização ou enterprise, ou seu login no GitHub no escopo de conta pessoal."
+        },
+        "copilotTracker.githubUser": {
+          "type": "string",
+          "default": "",
+          "description": "Login do GitHub a rastrear. Vazio = usa a sessão do VS Code ou o dono do token."
+        },
+        "copilotTracker.apiUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Opcional. URL completa do endpoint de uso de AI credits. Use {account} como marcador. Vazio = endpoint padrão do escopo."
+        },
+        "copilotTracker.pollMinutes": {
+          "type": "number",
+          "default": 10,
+          "minimum": 2,
+          "description": "Intervalo, em minutos, entre leituras do consumo fora de auditoria. Durante uma auditoria, a leitura é a cada 2 minutos."
+        },
+        "copilotTracker.idleMinutes": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "description": "Minutos sem eventos no editor para a janela deixar de contar como em uso (base do encerramento automático da auditoria)."
+        },
+        "copilotTracker.lagMinutes": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Atraso, em minutos, com que o consumo aparece na fonte. Depois de finalizar, a auditoria ainda recebe o consumo lido até esse prazo."
+        },
+        "copilotTracker.auditIdleMinutes": {
+          "type": "number",
+          "default": 30,
+          "minimum": 5,
+          "description": "Minutos sem atividade em nenhuma janela para encerrar sozinha uma auditoria esquecida. O encerramento usa o horário da última atividade."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "package": "vsce package --allow-missing-repository",
+    "package:pre": "vsce package --allow-missing-repository --pre-release"
+  },
+  "devDependencies": {
+    "@types/node": "18.19.0",
+    "@types/vscode": "1.85.0",
+    "@vscode/vsce": "2.24.0",
+    "typescript": "5.4.5"
+  }
+}

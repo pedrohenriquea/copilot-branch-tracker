@@ -1,0 +1,15 @@
+# VS Code
+vscode/node_modules/
+vscode/out/
+vscode/*.vsix
+
+# IntelliJ
+intellij/.gradle/
+intellij/.intellijPlatform/
+intellij/build/
+intellij/.kotlin/
+.idea/
+*.iml
+
+# Claude Code (configuração local)
+.claude/

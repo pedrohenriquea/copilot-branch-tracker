@@ -1,0 +1,6 @@
+* text=auto
+# Scripts de shell precisam de LF mesmo no Windows.
+intellij/gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary

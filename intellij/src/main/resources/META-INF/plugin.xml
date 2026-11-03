@@ -1,0 +1,83 @@
+<idea-plugin>
+    <id>com.pedrohenriquea.copilot-branch-tracker</id>
+    <name>Branch Tracker for GitHub Copilot</name>
+    <vendor email="pedrohenriquetpr@gmail.com">Pedro Henrique Amaral Souza</vendor>
+
+    <description><![CDATA[
+    <p>Track how many GitHub Copilot credits each project and branch consumes: automatically, turn by turn, or with manual audits.
+    Unofficial, independent plugin. (Interface em português.)</p>
+    <p>Meça quantos créditos do GitHub Copilot cada projeto/branch consome: automático, turno a turno, ou com auditorias manuais.
+    Extensão independente, não oficial.</p>
+    <ul>
+      <li><b>Modo automático</b> (padrão): cada turno do Copilot Chat vai para o projeto e a branch da conversa, sem clique.
+      No modo Agent do Copilot 1.20+, os créditos, tokens e o modelo de cada turno vêm do próprio Copilot (exatos quando o projeto fecha; estimados enquanto ele está aberto).
+      Nas versões anteriores, o quanto a fonte cresce entre duas leituras é dividido entre os turnos do intervalo.</li>
+      <li><b>Modo manual</b>: inicie uma auditoria na barra de status; todo o consumo até finalizar vai para a branch dela.</li>
+      <li>Painel com sessões e auditorias, totais por projeto/branch e exportação CSV.</li>
+      <li>Fonte: a cota da sessão do GitHub Copilot (sem token) ou a API de billing de AI credits (conta pessoal, organização ou enterprise).</li>
+    </ul>
+    <p>Menu <b>Tools › Copilot Tracker</b>. Configurações em <b>Settings › Tools › Copilot Branch Tracker</b>.</p>
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>Git4Idea</depends>
+    <!-- Opcional: dá acesso às bibliotecas do Copilot (H2 MVStore/Nitrite) para ler os créditos exatos de cada turno. -->
+    <depends optional="true" config-file="copilot-optional.xml">com.github.copilot</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <notificationGroup id="Copilot Tracker" displayType="BALLOON"/>
+        <applicationConfigurable parentId="tools" instance="com.pedrohenriquea.copilottracker.TrackerConfigurable"
+                                 id="com.pedrohenriquea.copilottracker.settings" displayName="Copilot Branch Tracker"/>
+        <postStartupActivity implementation="com.pedrohenriquea.copilottracker.TrackerStartup"/>
+        <statusBarWidgetFactory id="CopilotTracker.audit" order="first"
+                                implementation="com.pedrohenriquea.copilottracker.TrackerWidgetFactory"/>
+        <toolWindow id="Copilot Tracker" anchor="bottom" icon="/icons/toolWindow.svg"
+                    factoryClass="com.pedrohenriquea.copilottracker.DashboardFactory"/>
+    </extensions>
+
+    <actions>
+        <group id="CopilotTracker.Menu" text="Copilot Tracker" popup="true">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+            <action id="CopilotTracker.StartAudit" class="com.pedrohenriquea.copilottracker.StartAuditAction"
+                    text="Iniciar Auditoria na Branch Atual"/>
+            <action id="CopilotTracker.StopAudit" class="com.pedrohenriquea.copilottracker.StopAuditAction"
+                    text="Finalizar Auditoria"/>
+            <action id="CopilotTracker.DiscardAudit" class="com.pedrohenriquea.copilottracker.DiscardAuditAction"
+                    text="Descartar Auditoria em Andamento"/>
+            <action id="CopilotTracker.ToggleAudit" class="com.pedrohenriquea.copilottracker.ToggleAuditAction"
+                    text="Iniciar/Finalizar Auditoria">
+                <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift A"/>
+                <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta alt shift A" replace-all="true"/>
+            </action>
+            <action id="CopilotTracker.SwitchMode" class="com.pedrohenriquea.copilottracker.SwitchModeAction"
+                    text="Mudar Modo (Automático/Manual)"/>
+            <separator/>
+            <action id="CopilotTracker.OpenDashboard" class="com.pedrohenriquea.copilottracker.OpenDashboardAction"
+                    text="Abrir Painel"/>
+            <action id="CopilotTracker.PollNow" class="com.pedrohenriquea.copilottracker.PollNowAction"
+                    text="Atualizar Consumo Agora"/>
+            <action id="CopilotTracker.ExportCsv" class="com.pedrohenriquea.copilottracker.ExportCsvAction"
+                    text="Exportar CSV"/>
+            <separator/>
+            <action id="CopilotTracker.UseSession" class="com.pedrohenriquea.copilottracker.UseSessionAction"
+                    text="Usar Sessão do Copilot (Sem Token)"/>
+            <action id="CopilotTracker.Configure" class="com.pedrohenriquea.copilottracker.ConfigureAction"
+                    text="Configurar Conexão (Escopo, Conta, URL)"/>
+            <action id="CopilotTracker.TestConnection" class="com.pedrohenriquea.copilottracker.TestConnectionAction"
+                    text="Testar Conexão"/>
+            <action id="CopilotTracker.SetToken" class="com.pedrohenriquea.copilottracker.SetTokenAction"
+                    text="Configurar Token do GitHub"/>
+            <action id="CopilotTracker.ClearToken" class="com.pedrohenriquea.copilottracker.ClearTokenAction"
+                    text="Remover Token"/>
+            <separator/>
+            <action id="CopilotTracker.VerifyChat" class="com.pedrohenriquea.copilottracker.VerifyChatAction"
+                    text="Conferir Turnos do Chat com a Fonte"/>
+            <action id="CopilotTracker.DiagnoseSession" class="com.pedrohenriquea.copilottracker.DiagnoseSessionAction"
+                    text="Diagnosticar Cota da Sessão (Sem Token)"/>
+            <action id="CopilotTracker.ShowLogs" class="com.pedrohenriquea.copilottracker.ShowLogsAction"
+                    text="Mostrar Logs"/>
+            <action id="CopilotTracker.OpenDataFolder" class="com.pedrohenriquea.copilottracker.OpenDataFolderAction"
+                    text="Abrir Pasta de Dados"/>
+        </group>
+    </actions>
+</idea-plugin>
