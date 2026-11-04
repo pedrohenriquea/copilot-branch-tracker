@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1
+
+- Notas de versão na página do JetBrains Marketplace e link para o código-fonte.
+
 ## 0.12.0
 
 - **Créditos exatos por turno no modo Agent (Copilot para JetBrains 1.20+).** O Copilot passou a gravar, por turno, créditos, tokens (entrada, cache, saída), modelo que respondeu e duração, num banco por projeto (`chat-agent-sessions/<pasta>/copilot-agent-sessions-nitrite.db`). O plugin lê esse banco e mostra os valores no painel.

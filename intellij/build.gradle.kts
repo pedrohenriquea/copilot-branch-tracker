@@ -51,16 +51,36 @@ intellijPlatform {
             sinceBuild = "243"
             untilBuild = provider { null }
         }
+        // "What's New" da página no Marketplace: a seção da versão atual no CHANGELOG.md.
+        changeNotes = providers.gradleProperty("pluginVersion").map { changeNotesHtml(file("CHANGELOG.md").readText(), it) }
     }
     publishing {
         token = providers.environmentVariable("JETBRAINS_MARKETPLACE_TOKEN")
-        channels = listOf("eap")
+        // Canal padrão (Stable), o mesmo da primeira versão enviada pelo site.
     }
     pluginVerification {
         ides {
             create(org.jetbrains.intellij.platform.gradle.IntelliJPlatformType.IntellijIdeaCommunity, providers.gradleProperty("platformVersion"))
         }
     }
+}
+
+/** Seção "## <versão>" do CHANGELOG.md em HTML simples: itens com "- ", **negrito** e `código`. */
+fun changeNotesHtml(changelog: String, version: String): String {
+    val section = changelog.substringAfter("## $version\n", "").substringBefore("\n## ").trim()
+    require(section.isNotEmpty()) { "CHANGELOG.md não tem a seção \"## $version\"." }
+    fun inline(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        .replace(Regex("\\*\\*(.+?)\\*\\*"), "<b>$1</b>")
+        .replace(Regex("`(.+?)`"), "<code>$1</code>")
+    val items = section.lines().fold(mutableListOf<String>()) { acc, line ->
+        when {
+            line.startsWith("- ") -> acc.add(line.removePrefix("- "))
+            line.isNotBlank() && acc.isNotEmpty() -> acc[acc.lastIndex] = acc.last() + " " + line.trim()
+            line.isNotBlank() -> acc.add(line.trim())
+        }
+        acc
+    }
+    return "<ul>" + items.joinToString("") { "<li>${inline(it)}</li>" } + "</ul>"
 }
 
 tasks {

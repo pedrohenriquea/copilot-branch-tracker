@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.pedrohenriquea.copilot-branch-tracker</id>
     <name>Branch Tracker for GitHub Copilot</name>
-    <vendor email="pedrohenriquetpr@gmail.com">Pedro Henrique Amaral Souza</vendor>
+    <vendor email="pedrohenriquetpr@gmail.com" url="https://github.com/pedrohenriquea/copilot-branch-tracker">Pedro Henrique Amaral Souza</vendor>
 
     <description><![CDATA[
     <p>Track how many GitHub Copilot credits each project and branch consumes: automatically, turn by turn, or with manual audits.
@@ -17,6 +17,7 @@
       <li>Fonte: a cota da sessão do GitHub Copilot (sem token) ou a API de billing de AI credits (conta pessoal, organização ou enterprise).</li>
     </ul>
     <p>Menu <b>Tools › Copilot Tracker</b>. Configurações em <b>Settings › Tools › Copilot Branch Tracker</b>.</p>
+    <p>Código-fonte e documentação: <a href="https://github.com/pedrohenriquea/copilot-branch-tracker">github.com/pedrohenriquea/copilot-branch-tracker</a>.</p>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
