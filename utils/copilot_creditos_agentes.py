@@ -264,7 +264,8 @@ def build_rows(bases):
             "origem": "VS Code" if vs else (ws.get("client_name") or "Copilot CLI"),
             "inicio": to_local((s or {}).get("inicio")) or
                       (dt.datetime.fromtimestamp(vs["modificada"]).strftime("%Y-%m-%d %H:%M") if vs else ""),
-            "titulo": re.sub(r"\s+", " ", str((vs or {}).get("titulo") or ws.get("name", ""))).strip(),
+            "titulo": re.sub(r"(?:\\[rnt]|\s)+", " ",
+                             str((vs or {}).get("titulo") or ws.get("name", ""))).strip().strip('"').strip(),
             "pasta": (vs or {}).get("pasta") or ws.get("cwd", ""),
             "repositorio": (vs or {}).get("repositorio") or ws.get("repository", ""),
             "branch": (vs or {}).get("branch") or ws.get("branch", ""),
