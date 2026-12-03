@@ -8,6 +8,7 @@ Requer apenas Python 3.8+ (biblioteca padrao).
 
 Uso:
   python copilot_sessao_dump.py --list                 # lista as sessoes mais recentes
+  python copilot_sessao_dump.py --agentes              # quais agentes/subagentes foram usados (todas as sessoes)
   python copilot_sessao_dump.py                        # extrai a sessao mais recente com turnos
   python copilot_sessao_dump.py --session <id>         # extrai uma sessao especifica
   python copilot_sessao_dump.py --last 5               # extrai as 5 sessoes mais recentes
@@ -430,6 +431,27 @@ def extract(session_dir: Path, base: Path, outroot: Path, copilot_store_all: boo
             L.append("- ferramentas chamadas: " + ", ".join(f"`{k}`×{v}" for k, v in ev["ferramentas"].items()))
         L.append("- tipos de evento: " + ", ".join(f"`{k}`×{v}" for k, v in sorted(ev["tipos"].items())))
         L.append("")
+        ag = ev["agentes"]
+        L.append("### Agentes usados nesta sessão\n")
+        if ag["modos"]:
+            L.append(f"- modo do agente: {', '.join('`'+m+'`' for m in ag['modos'])}")
+        for name, m in ag["metricas"].items():
+            mods = ", ".join(f"{k}×{v}" for k, v in m["modelos"].items())
+            L.append(f"- **{name}**: {m['creditos']:.4f} créditos, {m['api_ms']/1000:.1f}s de API, modelos: {mods}")
+        for name, a in ag["agentes"].items():
+            L.append(f"- subagente **{name}** ({a['exibicao']}): {a['invocacoes']} invocação(ões), "
+                     f"modelos {', '.join(a['modelos']) or '-'}, ferramentas {', '.join(a['ferramentas']) or '-'}"
+                     + (f", {a['falhas']} falha(s)" if a["falhas"] else ""))
+            if a["descricao"]:
+                L.append(f"  - {a['descricao']}")
+        if not ag["agentes"] and not ag["metricas"]:
+            L.append("- nenhum registro de agente no log")
+        L.append("")
+    disp = agent_files(wd_path)
+    if disp:
+        L.append("## Agentes e instruções definidos no projeto (disponíveis, não necessariamente usados)\n")
+        L.extend(f"- `{p}`" for p in disp)
+        L.append("")
     if refs:
         L.append(f"## Checkpoints git no repositório ({len(refs)}) — `git_checkpoints.txt`\n")
         L.append(f"O agente grava um commit por turno em `refs/agents/{sid}/...` no próprio repositório "
@@ -503,8 +525,182 @@ def export_event_logs(ids, outdir: Path, secrets):
                         snaps += 1
                     for s in walk_strings(e):
                         scan_secrets(s, f"session-state/{i}/events.jsonl linha {n}", secrets)
-        found.append({"id": i, "tipos": types, "mensagens": users, "ferramentas": tools, "snapshots": snaps})
+        found.append({"id": i, "tipos": types, "mensagens": users, "ferramentas": tools, "snapshots": snaps,
+                      "agentes": scan_agents(ev)})
     return found
+
+
+# ---------------------------------------------------------------- agentes
+
+def scan_agents(events_path: Path):
+    """Agentes/subagentes usados numa sessao, a partir do events.jsonl do Copilot SDK.
+
+    Fontes:
+      subagent.selected   agente escolhido (nome, ferramentas permitidas)
+      subagent.started    invocacao (nome, descricao, modelo, origem do modelo, toolCallId)
+      subagent.completed  fim da invocacao
+      subagent.failed     falha (se existir)
+      session.shutdown / session.usage_checkpoint -> data.agentMetrics: consumo por agente
+      permission.requested / assistant.turn_start -> agentMode (interactive, autopilot, ...)
+    """
+    agents, calls, modes, metrics, snap_by_id = {}, [], set(), {}, {}
+    open_calls = {}
+    if not events_path or not events_path.exists():
+        return {"agentes": agents, "invocacoes": calls, "modos": [], "metricas": metrics}
+
+    def ag(name):
+        return agents.setdefault(name, {"nome": name, "exibicao": "", "descricao": "", "modelos": set(),
+                                        "ferramentas": set(), "invocacoes": 0, "selecionado": 0,
+                                        "falhas": 0, "primeiro_uso": None, "ultimo_uso": None})
+
+    with open(events_path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            t = e.get("type", "")
+            d = e.get("data") or {}
+            ts = e.get("timestamp")
+            if not isinstance(d, dict):
+                continue
+            if d.get("agentMode"):
+                modes.add(d["agentMode"])
+            if t.startswith("subagent.") and d.get("agentName"):
+                a = ag(d["agentName"])
+                a["exibicao"] = d.get("agentDisplayName") or a["exibicao"]
+                a["descricao"] = d.get("agentDescription") or a["descricao"]
+                if d.get("model"):
+                    a["modelos"].add(d["model"])
+                a["ferramentas"].update(d.get("tools") or [])
+                a["primeiro_uso"] = a["primeiro_uso"] or ts
+                a["ultimo_uso"] = ts or a["ultimo_uso"]
+                cid = d.get("toolCallId") or e.get("agentId")
+                if t == "subagent.selected":
+                    a["selecionado"] += 1
+                elif t == "subagent.started":
+                    a["invocacoes"] += 1
+                    open_calls[cid] = {"agente": d["agentName"], "inicio": ts, "fim": None,
+                                       "modelo": d.get("model"), "origem_modelo": d.get("modelSelectionSource"),
+                                       "modo": d.get("executionMode"), "status": "iniciado", "toolCallId": cid}
+                    calls.append(open_calls[cid])
+                elif t in ("subagent.completed", "subagent.failed"):
+                    c = open_calls.get(cid)
+                    if c:
+                        c["fim"], c["status"] = ts, t.split(".")[1]
+                    if t == "subagent.failed":
+                        a["falhas"] += 1
+            if t in ("session.shutdown", "session.usage_checkpoint") and isinstance(d.get("agentMetrics"), dict):
+                for name, m in d["agentMetrics"].items():  # cumulativo: o ultimo evento vale
+                    if not isinstance(m, dict):
+                        continue
+                    # subagentes vem indexados pelo id da chamada (call_...); agrupamos pelo nome
+                    snap_by_id[name] = {
+                        "nome": m.get("agentName") or name,
+                        "creditos": (m.get("totalNanoAiu") or 0) / 1e9,
+                        "api_ms": m.get("totalApiDurationMs") or 0,
+                        "modelos": {mn: (mm.get("requests") or {}).get("count", 0)
+                                    for mn, mm in (m.get("modelMetrics") or {}).items() if isinstance(mm, dict)},
+                    }
+    for v in snap_by_id.values():
+        m = metrics.setdefault(v["nome"], {"nome": v["nome"], "creditos": 0.0, "api_ms": 0, "modelos": {}})
+        m["creditos"] += v["creditos"]
+        m["api_ms"] += v["api_ms"]
+        for mn, c in v["modelos"].items():
+            m["modelos"][mn] = m["modelos"].get(mn, 0) + c
+    for a in agents.values():
+        a["modelos"], a["ferramentas"] = sorted(a["modelos"]), sorted(a["ferramentas"])
+    return {"agentes": agents, "invocacoes": calls, "modos": sorted(modes), "metricas": metrics}
+
+
+def agent_files(workdir):
+    """Agentes personalizados definidos no projeto (disponiveis, nao necessariamente usados)."""
+    if not workdir or not Path(workdir).is_dir():
+        return []
+    w = Path(workdir)
+    pats = [".github/agents/*.agent.md", ".github/agents/*.md", ".github/chatmodes/*.chatmode.md",
+            ".github/prompts/*.prompt.md", ".github/instructions/*.instructions.md",
+            ".github/copilot-instructions.md", "AGENTS.md", ".vscode/mcp.json"]
+    out = set()
+    for p in pats:
+        out.update(str(x.relative_to(w)) for x in w.glob(p))
+    return sorted(out)
+
+
+def agents_report(outroot: Path):
+    """--agentes: varre TODAS as sessoes em ~/.copilot/session-state e consolida os agentes usados."""
+    root = Path.home() / ".copilot" / "session-state"
+    if not root.is_dir():
+        sys.exit(f"{root} não existe (nenhum log de eventos do Copilot SDK nesta máquina).")
+    total = {}
+    rows = []
+    for d in sorted(root.iterdir()):
+        ev = d / "events.jsonl"
+        if not ev.exists():
+            continue
+        cwd = ""
+        ws = d / "workspace.yaml"
+        if ws.exists():
+            m = re.search(r"^cwd:\s*(.+)$", ws.read_text(encoding="utf-8", errors="replace"), re.M)
+            cwd = m.group(1).strip() if m else ""
+        r = scan_agents(ev)
+        names = set(r["agentes"]) | {k for k in r["metricas"] if k != "main"}
+        for name in names:
+            a = r["agentes"].get(name, {})
+            mt = r["metricas"].get(name, {})
+            t = total.setdefault(name, {"exibicao": "", "descricao": "", "sessoes": 0, "invocacoes": 0,
+                                        "creditos": 0.0, "modelos": set(), "pastas": set(), "ultimo": ""})
+            t["exibicao"] = a.get("exibicao") or t["exibicao"]
+            t["descricao"] = a.get("descricao") or t["descricao"]
+            t["sessoes"] += 1
+            t["invocacoes"] += a.get("invocacoes", 0)
+            t["creditos"] += mt.get("creditos", 0.0)
+            t["modelos"].update(a.get("modelos", []))
+            t["modelos"].update(mt.get("modelos", {}).keys())
+            if cwd:
+                t["pastas"].add(cwd)
+            t["ultimo"] = max(t["ultimo"], a.get("ultimo_uso") or "")
+            for c in r["invocacoes"]:
+                if c["agente"] == name:
+                    rows.append([d.name, cwd, name, c["inicio"] or "", c["fim"] or "", c["status"],
+                                 c["modelo"] or "", c["origem_modelo"] or ""])
+        if "main" in r["metricas"]:
+            t = total.setdefault("main", {"exibicao": "Agente principal", "descricao": "", "sessoes": 0,
+                                          "invocacoes": 0, "creditos": 0.0, "modelos": set(),
+                                          "pastas": set(), "ultimo": ""})
+            t["sessoes"] += 1
+            t["creditos"] += r["metricas"]["main"]["creditos"]
+            t["modelos"].update(r["metricas"]["main"]["modelos"].keys())
+            if cwd:
+                t["pastas"].add(cwd)
+
+    outroot.mkdir(parents=True, exist_ok=True)
+    import csv
+    with open(outroot / "agentes_invocacoes.csv", "w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.writer(fh, delimiter=";")
+        w.writerow(["sessao", "pasta", "agente", "inicio", "fim", "status", "modelo", "origem_modelo"])
+        w.writerows(rows)
+    L = ["# Agentes usados (todas as sessões em ~/.copilot/session-state)\n",
+         "| Agente | Nome exibido | Sessões | Invocações | Créditos | Modelos | Último uso |",
+         "|---|---|---|---|---|---|---|"]
+    for name, t in sorted(total.items(), key=lambda x: -x[1]["sessoes"]):
+        L.append(f"| `{name}` | {t['exibicao']} | {t['sessoes']} | {t['invocacoes']} | {t['creditos']:.2f} | "
+                 f"{', '.join(sorted(t['modelos']))} | {t['ultimo'][:19]} |")
+    L.append("\n## Descrição e pastas onde cada agente rodou\n")
+    for name, t in sorted(total.items()):
+        L.append(f"### `{name}`\n")
+        if t["descricao"]:
+            L.append(f"{t['descricao']}\n")
+        for p in sorted(t["pastas"]):
+            L.append(f"- {p}")
+        L.append("")
+    L.append("Detalhe de cada invocação: `agentes_invocacoes.csv`.")
+    (outroot / "AGENTES.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+
+    print(f"{'agente':28} {'sessões':>7} {'invoc.':>6} {'créditos':>9}  modelos")
+    for name, t in sorted(total.items(), key=lambda x: -x[1]["sessoes"]):
+        print(f"{name[:28]:28} {t['sessoes']:>7} {t['invocacoes']:>6} {t['creditos']:>9.2f}  {', '.join(sorted(t['modelos']))}")
+    print(f"\nRelatório: {outroot / 'AGENTES.md'}\nInvocações: {outroot / 'agentes_invocacoes.csv'}")
 
 
 def git_checkpoints(workdir, sid):
@@ -555,9 +751,15 @@ def main():
     ap.add_argument("--base", help="pasta de dados do VS Code (ex.: %%APPDATA%%/Code)")
     ap.add_argument("--copilot-store-all", action="store_true",
                     help="extrai o session-store.db do Copilot Chat inteiro (não só a mesma pasta)")
+    ap.add_argument("--agentes", action="store_true",
+                    help="relatório de todos os agentes/subagentes usados em todas as sessões e sai")
     ap.add_argument("--all", action="store_true", help="em --list, mostra também sessões vazias")
     ap.add_argument("--cli", action="store_true", help="também extrai ~/.copilot/session-store.db (Copilot CLI)")
     a = ap.parse_args()
+
+    if a.agentes:
+        agents_report(Path(a.out or f"copilot-agentes-{dt.datetime.now():%Y%m%d-%H%M%S}").resolve())
+        return
 
     bases = code_bases(a.base)
     if not bases:
