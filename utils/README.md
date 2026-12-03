@@ -1,5 +1,24 @@
 # utils
 
+## copilot_creditos_agentes.py
+
+Mostra os créditos do Copilot por sessão e por agente, com totais por agente.
+O script só lê (copia os bancos antes de abrir) e precisa apenas de Python 3.8+.
+
+```
+python utils/copilot_creditos_agentes.py                      # tabela sessão × agente + totais
+python utils/copilot_creditos_agentes.py --desde 2026-11-01   # período (também aceita --ate)
+python utils/copilot_creditos_agentes.py --pasta meu-projeto  # filtra por pasta ou repositório
+python utils/copilot_creditos_agentes.py --agente revisor     # filtra por agente
+python utils/copilot_creditos_agentes.py --csv creditos.csv   # exporta (separador ;); também aceita --json
+```
+
+Cada linha da saída é uma combinação de sessão e agente, com estas colunas: início, origem (VS Code ou CLI), título, repositório, branch, pasta, modo, agente, invocações, requisições, modelos, tempo de API e créditos.
+
+- **Créditos por agente:** vêm do `agentMetrics` de `~/.copilot/session-state/<id>/events.jsonl`, convertidos com `totalNanoAiu / 1e9`.
+- **Conferência:** a coluna `creditos_vscode_turnos` traz a soma do `turn_usage` do `session.db` do VS Code, para comparar com o agente principal.
+- **Sessões sem log de eventos:** aparecem como agente `main`, com o total por turno.
+
 ## copilot_sessao_dump.py
 
 Mostra tudo o que o GitHub Copilot (VS Code / Agent Host) grava em disco para cada sessão de chat ou agente.
